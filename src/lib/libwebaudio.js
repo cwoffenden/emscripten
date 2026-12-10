@@ -106,8 +106,13 @@ var LibraryWebAudio = {
     dbg(`Creating new WebAudio context with parameters:`);
     console.dir(opts);
 #endif
-
-    return emscriptenRegisterAudioObject(new AudioContext(opts));
+    var ctx = new AudioContext(opts);
+    if ('webkitForce' in MouseEvent.prototype) {
+      ctx._mediaDst = ctx.createMediaStreamDestination();
+      ctx._audioOut = new Audio();
+      ctx._audioOut.srcObject = ctx._mediaDst.stream;
+    }
+    return emscriptenRegisterAudioObject(ctx);
   },
 
   emscripten_resume_audio_context_async: (contextHandle, callback, userData) => {
@@ -127,7 +132,14 @@ var LibraryWebAudio = {
 #if ASSERTIONS || WEBAUDIO_DEBUG
     emAudioExpectContext(contextHandle, 'emscripten_resume_audio_context_sync');
 #endif
-    emAudio[contextHandle].resume();
+    var ctx = emAudio[contextHandle];
+    ctx.resume();
+    if (ctx._audioOut && !ctx._playing) {
+      ctx._playing = true;
+      ctx._audioOut.play().catch((err) => {
+        console.warn('Workaround failed to start: ', err);
+      });
+    }
   },
 
   emscripten_audio_context_state: (contextHandle) => {
@@ -382,7 +394,7 @@ var LibraryWebAudio = {
 #if WEBAUDIO_DEBUG
     dbg(`Connecting audio node ID ${source} to audio node ID ${destination} (${srcNode} to ${dstNode})`);
 #endif
-    srcNode.connect(dstNode.destination || dstNode, outputIndex, inputIndex);
+    srcNode.connect(dstNode._mediaDst || (dstNode.destination || dstNode), outputIndex, inputIndex);
   },
 
   $emAudioWorkletPostFunction__internal: true,
